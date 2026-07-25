@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '@/lib/api';
 import { toast } from 'react-hot-toast';
+import { Download, Eye, X } from 'lucide-react';
 
 export default function FeesStatus() {
   const [currentFees, setCurrentFees] = useState([]);
@@ -10,6 +11,7 @@ export default function FeesStatus() {
   const [error, setError] = useState('');
   const [studentProfile, setStudentProfile] = useState(null);
   const [ready, setReady] = useState(false);
+  const [viewData, setViewData] = useState(null);
 
   // Search, Filter, Pagination States
   const [currentSearch, setCurrentSearch] = useState('');
@@ -21,6 +23,261 @@ export default function FeesStatus() {
   const [historyPage, setHistoryPage] = useState(1);
 
   const itemsPerPage = 5;
+
+  const downloadReceipt = async (row, action = 'download') => {
+    const inv = row;
+    const paidAmount = inv.status === "paid" || inv.status === "Paid" || inv.status === "Completed"
+      ? (inv.paidAmount > 0 ? inv.paidAmount : inv.amount)
+      : (inv.paidAmount || 0);
+    const remaining = Math.max(0, (inv.amount || 0) - paidAmount);
+    
+    let statusClass = "status-unpaid";
+    let statusText = "UNPAID";
+    if (inv.status === "paid" || inv.status === "Paid" || inv.status === "Completed") {
+       statusClass = "status-paid";
+       statusText = "PAID";
+    } else if (inv.status === "overdue" || inv.status === "Overdue") {
+       statusClass = "status-overdue";
+       statusText = "OVERDUE";
+    } else if (paidAmount > 0 && remaining > 0) {
+       statusClass = "status-partial";
+       statusText = "PARTIAL";
+    }
+
+    const studentName = studentProfile ? `${studentProfile.firstName || ''} ${studentProfile.lastName || ''}`.trim() : 'Student';
+    const studentIdText = studentProfile?.studentId || "—";
+
+    const itemsToRender = inv.items && inv.items.length > 0 ? inv.items : [{ invoiceType: inv.type || inv.invoiceType || "Hostel Fee", amount: inv.amount }];
+    const itemsHtml = itemsToRender.map((item, idx) => {
+      const categoryName = (item.categoryName || item.invoiceType || "Item").replace(/_/g, " ");
+      let itemDesc = null;
+      if (item.invoiceType === "security_deposit" || categoryName.toLowerCase().includes("security")) {
+        itemDesc = `<p style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">One-time refundable security deposit based on admission criteria.</p>`;
+      }
+      else if (item.invoiceType === "hostel_fee" || categoryName.toLowerCase().includes("hostel")) {
+        let monthBreakdown = "";
+        if (inv.billingCycleStart) {
+          const months = [];
+          for (let i = 0; i < 3; i++) {
+            const start = new Date(inv.billingCycleStart);
+            start.setMonth(start.getMonth() + i);
+            const end = new Date(start);
+            end.setMonth(end.getMonth() + 1);
+            end.setDate(end.getDate() - 1);
+            const fmt = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+            months.push(
+              `<div style="display:flex; justify-content:space-between; width:100%; margin-top:4px;">
+                 <span style="font-size:8.5px; font-weight:500;">• ${fmt(start)} - ${fmt(end)}</span>
+                 <span style="font-size:8.5px; font-weight:500;">Rs. ${Math.round((item.amount || inv.amount || 0) / 3).toLocaleString("en-IN")}</span>
+               </div>`
+            );
+          }
+          monthBreakdown = `<div style="margin-top:8px; padding-top:4px; border-top:1px solid rgba(168,176,150,0.2);">${months.join("")}</div>`;
+        }
+        itemDesc = `
+          <div style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2; width:100%;">
+            <p style="margin:0;">Quarterly hostel fee allocation for Room ${studentProfile?.roomNo || inv.roomNo || "N/A"}.</p>
+            ${monthBreakdown}
+          </div>
+        `;
+      }
+      else if (item.invoiceType === "mess_fee" || categoryName.toLowerCase().includes("mess")) {
+        itemDesc = `<p style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">Standard monthly mess and dining charges.</p>`;
+      }
+      else if (item.invoiceType === "maintenance_fee" || categoryName.toLowerCase().includes("maintenance")) {
+        itemDesc = `<p style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">Periodic maintenance and facility usage charges.</p>`;
+      }
+
+      return `
+        <div style="margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+            <div style="flex:1;">
+              <p style="font-size:13px; font-weight:700; color:#1E293B; margin:0; text-transform:capitalize;">${categoryName}</p>
+              ${itemDesc || ''}
+            </div>
+            <p style="font-size:13px; font-weight:700; color:#1E293B; margin:0; white-space:nowrap; padding-left:16px;">Rs. ${Number(item.amount || inv.amount || 0).toLocaleString("en-IN")}</p>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+
+    const invoiceNumberText = inv.invoiceNumber || ((inv.id || inv._id) ? `INV-${(inv.id || inv._id).slice(-6).toUpperCase()}` : '—');
+    const dateIssuedText = inv.createdAt ? new Date(inv.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : new Date().toLocaleDateString('en-GB');
+    const dueDateText = inv.dueDate ? (inv.dueDate.includes('/') ? inv.dueDate : new Date(inv.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })) : (inv.due || '—');
+
+    let cleanDesc = inv.description || "Generated for current billing cycle.";
+    let extractedScreenshot = inv.parentScreenshot || null;
+    if (cleanDesc.includes("| Screenshot:")) {
+      const parts = cleanDesc.split("| Screenshot:");
+      cleanDesc = parts[0].trim();
+      if (!extractedScreenshot) {
+        extractedScreenshot = parts[1].trim();
+      }
+    }
+    cleanDesc = cleanDesc.replace(/^Notes:\s*/i, '');
+    
+    const baseUrl = (process.env.NEXT_PUBLIC_PROD_API_URL || 'http://localhost:5000').replace(/\/$/, '');
+    const toUrl = (p) => p.startsWith('http') ? p : `${baseUrl}/${p.replace(/^\/+/, '')}`;
+
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="UTF-8" />
+        <title>Receipt - ${studentName}</title>
+        <style>
+          * { box-sizing: border-box; margin: 0; padding: 0; }
+          body { font-family: Arial, sans-serif; background: #fff; color: #1A1F16; font-size: 14px; margin: 0; padding: 0; }
+          .container { width: 100%; max-width: 520px; margin: 40px auto; background: #fff; border: 1px solid #E5E7EB; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+          
+          /* Header */
+          .header { background-color: #a8b096; padding: 16px; display: flex; align-items: center; justify-content: space-between; position: relative; height: 100px; }
+          .logo-box { background: #fff; padding: 4px; height: 64px; width: 64px; display: flex; align-items: center; justify-content: center; }
+          .logo-box img { max-height: 100%; max-width: 100%; }
+          .header-text { text-align: center; flex: 1; padding: 0 8px; margin-top: 8px; }
+          .header-text h2 { font-size: 18px; font-weight: 900; color: #1A1F16; margin: 0; line-height: 1.1; }
+          .header-text p.org { font-size: 12px; font-weight: 600; color: #3E4B28; margin: 0; }
+          .header-text p.doc { font-size: 10px; font-style: italic; font-weight: 600; color: #333; margin: 2px 0 0 0; }
+          .header-text p.addr { font-size: 8px; color: #333; margin: 0; line-height: 1.1; }
+          
+          .content { padding: 0 20px 20px 20px; background: #fff; }
+          
+          .status-badge-container { display: flex; justify-content: center; margin-top: -12px; margin-bottom: 20px; position: relative; z-index: 10; }
+          .status-badge { padding: 4px 24px; border-radius: 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #fff; letter-spacing: 0.05em; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+          .status-paid { background: #10B981; }
+          .status-unpaid { background: #EF4444; }
+          .status-overdue { background: #DC2626; }
+          .status-partial { background: #F59E0B; }
+
+          /* Details Box */
+          .details-box { border: 1px solid rgba(168, 176, 150, 0.5); border-radius: 2px; padding: 12px; margin-bottom: 16px; }
+          .billed-to { border-bottom: 1px solid rgba(168, 176, 150, 0.3); padding-bottom: 12px; margin-bottom: 12px; }
+          .billed-to .label { font-size: 9px; font-weight: 700; color: #64748B; text-transform: uppercase; margin: 0 0 4px 0; }
+          .billed-to .name { font-size: 12px; font-weight: 700; color: #1E293B; margin: 0; text-transform: capitalize; }
+          .billed-to .sub { font-size: 10px; color: #64748B; margin: 2px 0 0 0; }
+          
+          .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+          .info-block .label { font-size: 9px; font-weight: 700; color: #64748B; text-transform: uppercase; margin: 0 0 2px 0; }
+          .info-block .value { font-size: 11px; font-weight: 700; color: #1E293B; margin: 0; }
+
+          /* Items Box */
+          .items-box { border: 1px solid rgba(168, 176, 150, 0.5); border-radius: 2px; margin-bottom: 16px; }
+          .items-header { display: flex; justify-content: space-between; border-bottom: 1px solid rgba(168, 176, 150, 0.5); background: #F8FAF5; padding: 8px 12px; }
+          .items-header span { font-size: 9px; font-weight: 700; color: #64748B; text-transform: uppercase; }
+          .items-content { padding: 12px; }
+          .items-footer { border-top: 1px solid rgba(168, 176, 150, 0.5); background: #F8FAF5; padding: 12px; display: flex; justify-content: space-between; align-items: center; }
+          .items-footer .label { font-size: 12px; font-weight: 900; color: #1E293B; text-transform: uppercase; letter-spacing: 0.02em; }
+          .items-footer .value { font-size: 13px; font-weight: 900; color: #1E293B; }
+
+          .grid-2 { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #E5E7EB; border-radius: 8px; overflow: hidden; margin-bottom: 24px; }
+          .grid-cell { padding: 10px 14px; }
+          .grid-cell.left { background: #fff; border-right: 1px solid #E5E7EB; }
+          .grid-cell.right { background: #FAFAFA; }
+          .grid-cell .label { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #9CA3AF; margin: 0 0 2px 0; }
+          .grid-cell .value { font-size: 13px; font-weight: 700; color: #111827; margin: 0; }
+
+          @media print { 
+            body { padding: 0; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; } 
+            .container { border: none; max-width: 100%; box-shadow: none; margin: 0; }
+            @page { margin: 0.5in; size: A4 portrait; } 
+          }
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="header">
+            <div class="logo-box">
+              <img src="${window.location.origin}/student/logo.png" alt="KGF Logo" onerror="this.src='${window.location.origin}/student/logo2.png'; this.onerror=function(){this.style.display='none'};" />
+            </div>
+            <div class="header-text">
+              <h2>KGF Boys Hostel</h2>
+              <p class="org">Kokan Global Foundation</p>
+              <p class="doc">${statusText === "PAID" ? 'Official Payment Receipt' : 'Official Invoice'}</p>
+              <p class="addr">KGF Hostel, Ground Floor, Admin Block</p>
+            </div>
+            <div style="width: 64px;"></div>
+          </div>
+          
+          <div class="content">
+            <div class="status-badge-container">
+              <span class="status-badge ${statusClass}">${statusText}</span>
+            </div>
+
+            <div class="details-box">
+              <div class="billed-to">
+                <p class="label">Billed To</p>
+                <p class="name">${studentName}</p>
+                <p class="id">ID: ${studentIdText} | Room: ${studentProfile?.roomNo || inv.roomNo || '—'}</p>
+              </div>
+              <div class="info-grid">
+                <div class="info-block">
+                  <p class="label">Invoice Number</p>
+                  <p class="value">${invoiceNumberText}</p>
+                </div>
+                <div class="info-block">
+                  <p class="label">Date Issued</p>
+                  <p class="value">${dateIssuedText}</p>
+                </div>
+              </div>
+              <div style="margin-top: 12px;">
+                <p class="label" style="font-size: 9px; font-weight: 700; color: #64748B; text-transform: uppercase; margin: 0 0 2px 0;">Due Date</p>
+                <p class="value" style="font-size: 11px; font-weight: 700; color: #1E293B; margin: 0;">${dueDateText}</p>
+              </div>
+            </div>
+
+            <div class="items-box">
+              <div class="items-header">
+                <span>Description</span>
+                <span>Amount</span>
+              </div>
+              <div class="items-content">
+                ${itemsHtml}
+                <div style="font-size:10px; color:#64748B; margin-bottom:16px; margin-top:16px; white-space:pre-wrap; line-height:1.2; border-top:1px dashed rgba(168,176,150,0.5); padding-top:12px;">Notes: ${cleanDesc}</div>
+                <div style="font-size:10px; color:#64748B; margin-bottom:8px;">UTR / Ref: ${inv.transactionId || "-"}</div>
+                ${inv.method ? '<div style="font-size:10px; color:#64748B; margin-bottom:8px;">Payment Method: <span style="text-transform:capitalize;">' + inv.method.replace(/_/g, " ") + '</span></div>' : ''}
+                ${extractedScreenshot ? `
+                  <div style="margin-top:16px; text-align:center;">
+                    <p style="font-size:10px; font-weight:bold; color:#64748B; text-transform:uppercase; margin-bottom:8px;">Payment Receipt</p>
+                    <img src="${toUrl(extractedScreenshot)}" alt="Payment Receipt" style="max-width:200px; max-height:150px; border:1px solid #E5E7EB; border-radius:4px; object-fit:contain; background:#FAFAFA;" />
+                  </div>
+                ` : ''}
+              </div>
+              <div class="items-footer">
+                <span class="label">Total Invoice Amount</span>
+                <span class="value">Rs. ${(inv.amount || 0).toLocaleString("en-IN")}</span>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="grid-cell left">
+                <p class="label">Paid So Far</p>
+                <p class="value">Rs. ${paidAmount.toLocaleString("en-IN")}</p>
+              </div>
+              <div class="grid-cell right">
+                <p class="label">Remaining</p>
+                <p class="value">Rs. ${remaining.toLocaleString("en-IN")}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        ${action === 'download' ? '<script>setTimeout(() => { window.print(); }, 500);</script>' : ''}
+      </body>
+      </html>
+    `;
+
+    if (action === 'view') {
+      setViewData(row);
+    } else {
+      const printWindow = window.open("", "_blank", "width=900,height=700");
+      if (!printWindow) {
+        alert("Popup blocked. Please allow popups for this site.");
+        return;
+      }
+      printWindow.document.write(htmlContent);
+      printWindow.document.close();
+    }
+  };
 
   useEffect(() => {
     setReady(true);
@@ -265,6 +522,7 @@ console.log(profileRes.data)
                   <th className="text-left p-4 font-bold text-gray-600">Amount (₹)</th>
                   <th className="text-left p-4 font-bold text-gray-600">Reference</th>
                   <th className="text-left p-4 font-bold text-gray-600">Status</th>
+                  <th className="text-right p-4 font-bold text-gray-600">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -284,11 +542,17 @@ console.log(profileRes.data)
                       </td>
                       <td className="p-4 text-gray-700">{item.feeType}</td>
                       <td className="p-4 text-gray-900 font-bold">₹{item.amount?.toLocaleString('en-IN')}</td>
-                      <td className="p-4 text-gray-500 text-sm">{studentProfile?.email}</td>
+                      <td className="p-4 text-gray-500 text-sm">{item.transactionId || item.utr || item.razorpayPaymentId || (item._id ? `TRX-${item._id.substring(0, 8).toUpperCase()}` : '-')}</td>
                       <td className="p-4">
                         <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-bold uppercase">
                           Paid
                         </span>
+                      </td>
+                      <td className="p-4 text-right">
+                        <div className="flex justify-end gap-3">
+                          <button onClick={() => downloadReceipt(item, 'view')} className="flex items-center text-xs font-bold text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-full transition-all" title="View Receipt"><Eye size={16} className="mr-1" /> View</button>
+                          <button onClick={() => downloadReceipt(item, 'download')} className="flex items-center text-xs font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-full transition-all" title="Download Receipt"><Download size={16} className="mr-1" /> Receipt</button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -325,6 +589,10 @@ console.log(profileRes.data)
                       <p className="text-sm font-black text-gray-900">₹{item.amount?.toLocaleString('en-IN')}</p>
                     </div>
                   </div>
+                  <div className="mt-4 pt-3 border-t border-gray-100 flex gap-2 justify-end">
+                    <button onClick={() => downloadReceipt(item, 'view')} className="flex-1 flex justify-center items-center text-xs font-bold text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 rounded-xl transition-all"><Eye size={16} className="mr-1" /> View</button>
+                    <button onClick={() => downloadReceipt(item, 'download')} className="flex-1 flex justify-center items-center text-xs font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded-xl transition-all"><Download size={16} className="mr-1" /> Receipt</button>
+                  </div>
                 </div>
               ))
             )}
@@ -355,6 +623,186 @@ console.log(profileRes.data)
         </div>
       </div>
       </div>
+          {viewData && (() => {
+        const selectedInvoice = viewData;
+        const studentName = studentProfile ? `${studentProfile.firstName || ''} ${studentProfile.lastName || ''}`.trim() : 'Student';
+        const studentIdText = studentProfile?.studentId || "—";
+        const roomNoText = studentProfile?.roomNo || selectedInvoice.roomNo || "—";
+        const invoiceNumberText = selectedInvoice.invoiceNumber || ((selectedInvoice.id || selectedInvoice._id) ? `INV-${(selectedInvoice.id || selectedInvoice._id).slice(-6).toUpperCase()}` : '—');
+        
+        return (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => setViewData(null)}>
+            <div className="w-full max-w-[520px] max-h-[90vh] overflow-y-auto bg-white rounded-md shadow-2xl relative" onClick={e => e.stopPropagation()} style={{ fontFamily: 'Arial, sans-serif' }}>
+              
+              {/* Header */}
+              <div className="bg-[#a8b096] p-4 flex items-center justify-between h-[100px] relative">
+                <button
+                  onClick={() => setViewData(null)}
+                  style={{ position: "absolute", top: 12, right: 12, background: "rgba(0,0,0,0.1)", border: "none", borderRadius: 10, padding: 6, cursor: "pointer" }}
+                >
+                  <X size={18} color="#1A1F16" />
+                </button>
+                <div className="bg-white p-1 h-16 w-16 flex items-center justify-center">
+                  <img src="/student/logo.png" alt="Logo" className="max-h-full max-w-full" onError={(e) => { e.target.onerror = null; e.target.src = '/student/logo2.png'; e.target.onerror = () => { e.target.style.display = 'none'; }; }} />
+                </div>
+                <div className="text-center flex-1 px-2 mt-2">
+                  <h2 className="text-lg font-black text-[#1A1F16] m-0 leading-tight">KGF Boys Hostel</h2>
+                  <p className="text-xs font-semibold text-[#3E4B28] m-0">Kokan Global Foundation</p>
+                  <p className="text-[10px] italic font-semibold text-gray-700 m-0 mt-0.5">Official Invoice</p>
+                  <p className="text-[8px] text-gray-800 m-0 leading-tight">KGF Hostel, Ground Floor, Admin Block</p>
+                </div>
+              </div>
+
+              {/* Body */}
+              <div className="px-5 pb-5 pt-0 bg-white">
+                
+                {/* Status Badge */}
+                <div className="flex justify-center -mt-3 mb-5 relative z-10">
+                  <span className={`text-white text-[11px] font-bold px-6 py-1 rounded-sm shadow-sm tracking-wider ${(selectedInvoice.status || '').toLowerCase() === 'paid' ? 'bg-[#10B981]' : (selectedInvoice.status || '').toLowerCase().includes('pending verification') ? 'bg-[#F59E0B]' : 'bg-[#EF4444]'}`}>
+                    {(selectedInvoice.status || 'PENDING').replace(/_/g, " ").toUpperCase()}
+                  </span>
+                </div>
+
+                {/* Combined Details Box */}
+                <div className="border border-[#a8b096]/50 rounded-sm p-3 mb-4">
+                  {/* Billed To Section */}
+                  <div className="mb-3 pb-3 border-b border-[#a8b096]/30">
+                    <p className="text-[9px] font-bold text-[#64748B] uppercase m-0 mb-1">Billed To</p>
+                    <p className="text-[12px] font-bold text-[#1E293B] m-0 capitalize">{studentName}</p>
+                    <p className="text-[10px] text-[#64748B] m-0 mt-0.5">ID: {studentIdText} | Room: {roomNoText}</p>
+                  </div>
+
+                  {/* Invoice Info Section */}
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <p className="text-[9px] font-bold text-[#64748B] uppercase m-0">Invoice Number</p>
+                      <p className="text-[11px] font-bold text-[#1E293B] m-0 mt-0.5">{invoiceNumberText}</p>
+                    </div>
+                    <div>
+                      <p className="text-[9px] font-bold text-[#64748B] uppercase m-0">Date Issued</p>
+                      <p className="text-[11px] font-bold text-[#1E293B] m-0 mt-0.5">{selectedInvoice.createdAt ? new Date(selectedInvoice.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <p className="text-[9px] font-bold text-[#64748B] uppercase m-0">Due Date</p>
+                    <p className="text-[11px] font-bold text-[#1E293B] m-0 mt-0.5">{selectedInvoice.dueDate ? (selectedInvoice.dueDate.includes('/') ? selectedInvoice.dueDate : new Date(selectedInvoice.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })) : (selectedInvoice.due || '—')}</p>
+                  </div>
+                </div>
+
+                {/* Items Box */}
+                <div className="border border-[#a8b096]/50 rounded-sm mb-4">
+                  <div className="flex justify-between border-b border-[#a8b096]/50 bg-[#F8FAF5] p-2 px-3">
+                    <span className="text-[9px] font-bold text-[#64748B] uppercase">Description</span>
+                    <span className="text-[9px] font-bold text-[#64748B] uppercase">Amount</span>
+                  </div>
+                  <div className="p-3">
+                    {selectedInvoice.items && selectedInvoice.items.length > 0 ? selectedInvoice.items.map((item, idx) => {
+                      const categoryName = (item.categoryName || item.invoiceType || "Item").replace(/_/g, " ");
+                      let itemDesc = null;
+                      if (item.categoryName === "security_deposit" || item.invoiceType === "security_deposit") {
+                        itemDesc = <p className="text-[9px] text-[#64748B] m-0 mt-0.5 leading-tight">One-time refundable security deposit based on admission criteria.</p>;
+                      }
+                      else if (item.categoryName === "hostel_fee" || item.invoiceType === "hostel_fee" || categoryName.toLowerCase().includes("hostel")) {
+                        let monthBreakdown = null;
+                        if (selectedInvoice.billingCycleStart) {
+                          const months = [];
+                          for (let i = 0; i < 3; i++) {
+                            const start = new Date(selectedInvoice.billingCycleStart);
+                            start.setMonth(start.getMonth() + i);
+                            const end = new Date(start);
+                            end.setMonth(end.getMonth() + 1);
+                            end.setDate(end.getDate() - 1);
+                            const fmt = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+                            months.push(
+                              <div key={i} className="flex justify-between w-full mt-1">
+                                <span className="text-[8.5px] font-medium">• {fmt(start)} - {fmt(end)}</span>
+                                <span className="text-[8.5px] font-medium">Rs. {Math.round(item.amount / 3).toLocaleString("en-IN")}</span>
+                              </div>
+                            );
+                          }
+                          monthBreakdown = <div className="mt-2 pt-1 border-t border-[#a8b096]/20">{months}</div>;
+                        }
+                        itemDesc = (
+                          <div className="text-[9px] text-[#64748B] m-0 mt-0.5 leading-tight w-full">
+                            <p className="m-0">Quarterly hostel fee allocation.</p>
+                            {monthBreakdown}
+                          </div>
+                        );
+                      }
+                      else if (item.categoryName === "mess_fee" || item.invoiceType === "mess_fee") {
+                        itemDesc = <p className="text-[9px] text-[#64748B] m-0 mt-0.5 leading-tight">Standard monthly mess and dining charges.</p>;
+                      }
+                      else if (item.categoryName === "maintenance_fee" || item.invoiceType === "maintenance_fee") {
+                        itemDesc = <p className="text-[9px] text-[#64748B] m-0 mt-0.5 leading-tight">Periodic maintenance and facility usage charges.</p>;
+                      }
+
+                      return (
+                        <div key={idx} className="mb-3">
+                          <div className="flex justify-between items-start">
+                            <p className="text-[13px] font-bold text-[#1E293B] m-0 capitalize">{categoryName}</p>
+                            <p className="text-[13px] font-bold text-[#1E293B] m-0 whitespace-nowrap">Rs. {Number(item.amount || 0).toLocaleString("en-IN")}</p>
+                          </div>
+                          {itemDesc}
+                        </div>
+                      );
+                    }) : (
+                      <div className="mb-3">
+                        <div className="flex justify-between items-start">
+                          <p className="text-[13px] font-bold text-[#1E293B] m-0 capitalize">{selectedInvoice.invoiceType?.replace(/_/g, " ") || selectedInvoice.type || "Combined Invoice"}</p>
+                          <p className="text-[13px] font-bold text-[#1E293B] m-0 whitespace-nowrap">Rs. {Number(selectedInvoice.amount || 0).toLocaleString("en-IN")}</p>
+                        </div>
+                      </div>
+                    )}
+                    {(() => {
+                      let cleanDesc = selectedInvoice.description || "Generated for current billing cycle.";
+                      let extractedScreenshot = selectedInvoice.parentScreenshot || null;
+                      
+                      if (cleanDesc.includes("| Screenshot:")) {
+                        const parts = cleanDesc.split("| Screenshot:");
+                        cleanDesc = parts[0].trim();
+                        if (!extractedScreenshot) {
+                          extractedScreenshot = parts[1].trim();
+                        }
+                      }
+                      
+                      const baseUrl = (process.env.NEXT_PUBLIC_PROD_API_URL || 'http://localhost:5000').replace(/\/$/, '');
+                      const toUrl = (p) => p.startsWith('http') ? p : `${baseUrl}/${p.replace(/^\/+/, '')}`;
+                      
+                      return (
+                        <>
+                          <div className="text-[10px] text-[#64748B] mb-4 mt-2 whitespace-pre-wrap leading-tight">
+                            {cleanDesc}
+                          </div>
+                          <div className="text-[10px] text-[#64748B] mb-2">
+                            UTR / Ref: {selectedInvoice.transactionId || "-"}
+                          </div>
+                          {selectedInvoice.method && (
+                            <div className="text-[10px] text-[#64748B] mb-2">
+                              Payment Method: <span className="capitalize">{selectedInvoice.method.replace(/_/g, " ")}</span>
+                            </div>
+                          )}
+                          {extractedScreenshot && (
+                            <div className="mt-4">
+                              <p className="text-[10px] font-bold text-[#64748B] uppercase mb-1 text-center">Payment Receipt</p>
+                              <a href={toUrl(extractedScreenshot)} target="_blank" rel="noopener noreferrer" className="block hover:opacity-80 transition flex justify-center">
+                                <img src={toUrl(extractedScreenshot)} alt="Payment Receipt" className="w-48 h-32 object-contain bg-gray-50 border border-gray-200 rounded-md cursor-pointer" />
+                              </a>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
+                  <div className="border-t border-[#a8b096]/50 bg-[#F8FAF5] p-3 flex justify-between items-center">
+                    <span className="text-xs font-black text-[#1E293B] uppercase tracking-wide">Total Invoice Amount</span>
+                    <span className="text-[13px] font-black text-[#1E293B]">Rs. {(selectedInvoice.amount || 0).toLocaleString("en-IN")}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </main>
   );
 }
