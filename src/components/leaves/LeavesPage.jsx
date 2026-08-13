@@ -731,6 +731,33 @@ export default function LeavesPage() {
                   {selectedLeave.reason}
                 </p>
               </div>
+
+              {selectedLeave.parentComment && (
+                <div className="mt-4">
+                  <label className="text-sm font-semibold text-purple-600">Parent Feedback:</label>
+                  <p className="text-base text-purple-800 mt-1 bg-purple-50 p-3 rounded-md border border-purple-200 italic">
+                    "{selectedLeave.parentComment}"
+                  </p>
+                </div>
+              )}
+
+              {selectedLeave.wardenComments && (
+                <div className="mt-4">
+                  <label className="text-sm font-semibold text-blue-600">Warden Feedback:</label>
+                  <p className="text-base text-blue-800 mt-1 bg-blue-50 p-3 rounded-md border border-blue-200 italic">
+                    "{selectedLeave.wardenComments}"
+                  </p>
+                </div>
+              )}
+
+              {selectedLeave.status?.toLowerCase().includes("rejected") && selectedLeave.adminComments && (
+                <div className="mt-4">
+                  <label className="text-sm font-semibold text-red-600">Admin Rejection Feedback:</label>
+                  <p className="text-base text-red-800 mt-1 bg-red-50 p-3 rounded-md border border-red-200 italic">
+                    "{selectedLeave.adminComments}"
+                  </p>
+                </div>
+              )}
             </div>
             <div className="px-6 py-4 bg-gray-50 rounded-b-lg flex justify-end">
               <button

@@ -15,43 +15,57 @@ export default function Refunds() {
 
   const fetchRefunds = async () => {
     try {
-      // Temporarily using dummy data for client presentation
-      const dummyRefunds = [
-        {
-          refundType: "Security Deposit",
-          requestedAt: "2025-07-15",
-          amount: "5000",
-          reason: "Room change - excess security deposit refund",
-          status: "approved"
-        },
-        {
-          refundType: "Mess fee Overpayment",
-          requestedAt: "2025-06-28",
-          amount: "1200",
-          reason: "Overpaid mess fee for June month",
-          status: "pending"
-        },
-        {
-          refundType: "Others",
-          otherRefundType: "Laundry Fee",
-          requestedAt: "2025-06-10",
-          amount: "300",
-          reason: "Duplicate payment for laundry services",
-          status: "rejected"
-        }
-      ];
-      
-      // Simulate API delay
-      await new Promise(resolve => setTimeout(resolve, 800));
-      
-      // Use dummy data instead of API call
-      setRefunds(dummyRefunds);
-      
-      // Uncomment below for actual API call when backend is ready
-      // const res = await api.get(`/refunds`);
-      // setRefunds(res.data?.refunds || []);
+      const res = await api.get(`/refunds`);
+      setRefunds(res.data?.refunds || []);
     } catch (error) {
       console.error('Error fetching refund history:', error);
+    }
+  };
+
+  // Handle Refund Type Change and Auto-fetch Security Deposit
+  const handleRefundTypeChange = async (e) => {
+    const selectedType = e.target.value;
+    setRefundType(selectedType);
+
+    if (selectedType === 'Security Deposit') {
+      try {
+        const res = await api.get('/feeStatus');
+        if (res.data?.fees) {
+          const invoices = res.data.fees;
+          let secDepositAmount = 0;
+          
+          invoices.forEach(inv => {
+            const status = inv.status?.toLowerCase();
+            // Only consider paid or completed invoices
+            if (status === 'paid' || status === 'completed') {
+              if (inv.feeType?.toLowerCase().includes('security') || inv.invoiceType?.toLowerCase().includes('security')) {
+                secDepositAmount += Number(inv.amount || 0);
+              } else if (inv.items && Array.isArray(inv.items)) {
+                const sdItem = inv.items.find(item => {
+                  const cat = (item.categoryName || item.invoiceType || '').toLowerCase();
+                  return cat.includes('security');
+                });
+                if (sdItem) {
+                  secDepositAmount += Number(sdItem.amount || 0);
+                }
+              }
+            }
+          });
+
+          if (secDepositAmount > 0) {
+            setAmount(secDepositAmount.toString());
+            toast.success('Security Deposit amount fetched successfully');
+          } else {
+            setAmount('0');
+            toast.error('No paid Security Deposit found');
+          }
+        }
+      } catch (err) {
+        console.error('Failed to fetch security deposit amount', err);
+        toast.error('Could not auto-fetch Security Deposit');
+      }
+    } else {
+      setAmount('');
     }
   };
 
@@ -119,15 +133,19 @@ export default function Refunds() {
               </label>
               <select
                 value={refundType}
-                onChange={(e) => setRefundType(e.target.value)}
+                onChange={handleRefundTypeChange}
                 className="w-full px-4 py-3 rounded-md shadow-md border border-gray-300 text-sm sm:text-base"
               >
                 <option value="">Choose Refund Type</option>
-                <option value="Mess fee Overpayment">Mess fee Overpayment</option>
                 <option value="Security Deposit">Security Deposit</option>
-                <option value="Damages fee">Damages fee</option>
                 <option value="Others">Others</option>
               </select>
+              <div className="mt-2 p-2 bg-red-50 border border-red-200 rounded text-sm font-semibold text-red-600 flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                Only Security Deposit is refundable.
+              </div>
               {refundType === 'Others' && (
                 <div className="mt-3">
                   <label className="block mt-8 text-sm sm:text-base font-semibold text-gray-800">

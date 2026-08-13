@@ -422,7 +422,7 @@ export default function DashboardContent() {
             <p className="hidden md:block text-[10px] md:text-xs text-gray-500">Maintenance</p>
           </div>
         </Link>
-        <Link href="/fees-status" className="flex flex-col md:flex-row items-center gap-2 md:gap-3 bg-white p-3 md:p-4 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-all active:scale-95">
+        <Link href="/make-payment" className="flex flex-col md:flex-row items-center gap-2 md:gap-3 bg-white p-3 md:p-4 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-all active:scale-95">
           <div className="p-2 md:p-3 bg-green-50 rounded-lg text-green-600 text-lg md:text-xl">
             <FiCheckCircle />
           </div>
