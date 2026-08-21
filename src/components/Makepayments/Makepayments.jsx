@@ -92,42 +92,50 @@ export default function MakePaymentsPage({ onPayNowClick }) {
 
     const itemsHtml = itemsToRender.map(item => {
       const categoryName = (item.categoryName || item.invoiceType || 'Item').replace(/_/g, ' ');
-      let itemDesc = '';
-
-      if (item.invoiceType === 'security_deposit' || categoryName.toLowerCase().includes('security')) {
-        itemDesc = `<p style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">One-time refundable security deposit based on admission criteria.</p>`;
-      } else if (item.invoiceType === 'hostel_fee' || categoryName.toLowerCase().includes('hostel')) {
+      let itemDescHtml = '';
+      if (item.categoryName === 'security_deposit' || item.invoiceType === 'security_deposit') {
+        itemDescHtml = '<p class="desc" style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">One-time refundable security deposit based on admission criteria.</p>';
+      } else if (item.categoryName === 'hostel_fee' || item.invoiceType === 'hostel_fee' || categoryName.toLowerCase().includes('hostel')) {
         let monthBreakdown = '';
-        if (inv.billingCycleStart) {
+        let numMonths = 1;
+        if (row.billingCycleStart && row.billingCycleEnd) {
+          const s = new Date(row.billingCycleStart);
+          const e = new Date(row.billingCycleEnd);
+          numMonths = Math.max(1, Math.round((e - s) / (1000 * 60 * 60 * 24 * 30.44)));
+        } else if (row.billingCycleStart) {
+          numMonths = 3;
+        }
+        if (row.billingCycleStart) {
           const months = [];
-          for (let i = 0; i < 3; i++) {
-            const start = new Date(inv.billingCycleStart);
+          for (let i = 0; i < numMonths; i++) {
+            const start = new Date(row.billingCycleStart);
             start.setMonth(start.getMonth() + i);
             const end = new Date(start);
             end.setMonth(end.getMonth() + 1);
             end.setDate(end.getDate() - 1);
             const fmt = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
             months.push(
-              `<div style="display:flex; justify-content:space-between; width:100%; margin-top:4px;">
-                 <span style="font-size:8.5px; font-weight:500;">• ${fmt(start)} - ${fmt(end)}</span>
-                 <span style="font-size:8.5px; font-weight:500;">Rs. ${Math.round((item.amount || inv.amount || 0) / 3).toLocaleString('en-IN')}</span>
+              `<div style="display:flex;justify-content:space-between;margin-top:4px;">
+                 <span style="font-size:8.5px;font-weight:500;">• ${fmt(start)} - ${fmt(end)}</span>
+                 <span style="font-size:8.5px;font-weight:500;">Rs. ${Math.round(item.amount / numMonths).toLocaleString("en-IN")}</span>
                </div>`
             );
           }
-          monthBreakdown = `<div style="margin-top:8px; padding-top:4px; border-top:1px solid rgba(168,176,150,0.2);">${months.join('')}</div>`;
+          monthBreakdown = `<div style="margin-top:8px;padding-top:4px;border-top:1px solid rgba(168,176,150,0.2);">${months.join('')}</div>`;
         }
-        itemDesc = `
-          <div style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2; width:100%;">
-            <p style="margin:0;">Quarterly hostel fee allocation for Room ${inv.roomNo || studentInfo.roomNo || 'N/A'}.</p>
+        const defaultDesc = `${numMonths === 3 ? "Quarterly" : (numMonths === 1 ? "Monthly" : "Custom")} hostel fee allocation.`;
+        itemDescHtml = `
+          <div class="desc" style="width:100%; font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">
+            <p style="margin:0;">${item.description || defaultDesc}</p>
             ${monthBreakdown}
           </div>
         `;
-      } else if (item.invoiceType === 'mess_fee' || categoryName.toLowerCase().includes('mess')) {
-        itemDesc = `<p style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">Standard monthly mess and dining charges.</p>`;
-      } else if (item.invoiceType === 'maintenance_fee' || categoryName.toLowerCase().includes('maintenance')) {
-        itemDesc = `<p style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">Periodic maintenance and facility usage charges.</p>`;
+      } else if (item.categoryName === 'mess_fee' || item.invoiceType === 'mess_fee') {
+        itemDescHtml = '<p class="desc" style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">Standard monthly mess and dining charges.</p>';
+      } else if (item.categoryName === 'maintenance_fee' || item.invoiceType === 'maintenance_fee') {
+        itemDescHtml = '<p class="desc" style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">Periodic maintenance and facility usage charges.</p>';
       } else {
-        itemDesc = `<p style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">Standard fee charge.</p>`;
+        itemDescHtml = '<p class="desc" style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">Standard fee charge.</p>';
       }
 
       return `
@@ -135,7 +143,7 @@ export default function MakePaymentsPage({ onPayNowClick }) {
           <div style="display:flex; justify-content:space-between; align-items:flex-start;">
             <div style="flex:1;">
               <p style="font-size:13px; font-weight:700; color:#1E293B; margin:0; text-transform:capitalize;">${categoryName}</p>
-              ${itemDesc}
+              ${itemDescHtml}
             </div>
             <p style="font-size:13px; font-weight:700; color:#1E293B; margin:0; white-space:nowrap; padding-left:16px;">Rs. ${Number(item.amount || inv.amount || 0).toLocaleString('en-IN')}</p>
           </div>
@@ -218,9 +226,9 @@ export default function MakePaymentsPage({ onPayNowClick }) {
             </div>
             <div class="header-text">
               <h2>KGF Boys Hostel</h2>
-              <p class="org">Kokan Global Foundation</p>
+              <p class="org">by Kokan Global Foundation</p>
               <p class="doc">Official Invoice</p>
-              <p class="addr">KGF Hostel, Ground Floor, Admin Block</p>
+              <p class="addr">KGF Boys Hostel Panvel</p>
             </div>
             <div style="width:64px;"></div>
           </div>
@@ -246,7 +254,7 @@ export default function MakePaymentsPage({ onPayNowClick }) {
               </div>
               <div style="margin-top:12px;">
                 <p class="label" style="font-size:9px; font-weight:700; color:#64748B; text-transform:uppercase; margin:0 0 2px 0;">Due Date</p>
-                <p class="value" style="font-size:11px; font-weight:700; color:#1E293B; margin:0;">${inv.dueDate ? new Date(inv.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '—'}</p>
+                <p class="value" style="font-size:11px; font-weight:700; color:#1E293B; margin:0;">${inv.dueDate ? (inv.dueDate.includes('/') ? inv.dueDate : new Date(inv.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })) : (inv.due || '—')}</p>
               </div>
             </div>
 
@@ -262,10 +270,42 @@ export default function MakePaymentsPage({ onPayNowClick }) {
                 ${inv.paymentMethod ? `<div style="font-size:10px; color:#64748B; margin-bottom:8px;">Payment Method: <span style="text-transform:capitalize;">${inv.paymentMethod.replace(/_/g, ' ')}</span></div>` : ''}
                 ${screenshotHtml}
               </div>
-              <div class="items-footer">
-                <span class="label">Total Invoice Amount</span>
+              <div class="items-footer" style="background:#F8FAF5;">
+                <span class="label">Current Invoice Amount</span>
                 <span class="value">Rs. ${(inv.amount || 0).toLocaleString('en-IN')}</span>
               </div>
+              ${(() => {
+                const allPending = fees.filter(i => (i._id || i.id) !== (inv._id || inv.id));
+                const arrears = allPending.reduce((s, i) => s + Math.max(0, (i.amount || 0) - (i.paidAmount || 0)), 0);
+                if (arrears > 0) {
+                  const itemsStr = allPending.map(i => {
+                    const pd = Math.max(0, (i.amount || 0) - (i.paidAmount || 0));
+                    if (pd <= 0) return '';
+                    const d = i.dueDate ? (typeof i.dueDate === 'string' && i.dueDate.includes('/') ? i.dueDate : new Date(i.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })) : '—';
+                    const n = (i.invoiceType || i.feeType || i.type || 'Fee').replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase());
+                    return `<div style="display:flex;justify-content:space-between;font-size:10px;color:rgba(220,38,38,0.7);margin-bottom:4px;">
+                              <span>• Previous ${n} - ${d}</span>
+                              <span>Rs. ${pd.toLocaleString("en-IN")}</span>
+                            </div>`;
+                  }).join('');
+                  return `
+                    <div style="background:#Fef2f2; border-top:1px solid rgba(168,176,150,0.5); padding:12px;">
+                      <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
+                        <span style="font-size:11px;font-weight:bold;color:rgba(220,38,38,0.9);text-transform:uppercase;letter-spacing:0.05em;">Previous Balance (Arrears)</span>
+                        <span style="font-size:11px;font-weight:bold;color:rgba(220,38,38,0.9);">+ Rs. ${arrears.toLocaleString("en-IN")}</span>
+                      </div>
+                      <div style="padding-left:8px; border-left:2px solid rgba(220,38,38,0.2);">
+                        ${itemsStr}
+                      </div>
+                    </div>
+                    <div class="items-footer" style="background:#F8FAF5; border-top:1px solid rgba(168,176,150,0.5);">
+                      <span class="label">Total Payable</span>
+                      <span class="value">Rs. ${((inv.amount || 0) + arrears).toLocaleString("en-IN")}</span>
+                    </div>
+                  `;
+                }
+                return '';
+              })()}
             </div>
 
             <div class="grid-2">
@@ -275,7 +315,7 @@ export default function MakePaymentsPage({ onPayNowClick }) {
               </div>
               <div class="grid-cell right">
                 <p class="label">Remaining</p>
-                <p class="value">Rs. ${remaining.toLocaleString('en-IN')}</p>
+                <p class="value">Rs. ${(remaining + fees.filter(i => (i._id || i.id) !== (inv._id || inv.id)).reduce((s, i) => s + Math.max(0, (i.amount || 0) - (i.paidAmount || 0)), 0)).toLocaleString('en-IN')}</p>
               </div>
             </div>
           </div>
@@ -361,7 +401,7 @@ export default function MakePaymentsPage({ onPayNowClick }) {
                               <Eye size={16} className="mr-1" /> View
                             </button>
                             <button
-                              onClick={() => { if (onPayNowClick) onPayNowClick(fee); }}
+                              onClick={() => { if (onPayNowClick) onPayNowClick(fee, fees); }}
                               disabled={payingId === fee.id || fee.status === 'pending_verification'}
                               className="bg-[#4F8DCF] hover:bg-[#3e72a8] text-white font-semibold px-4 py-1.5 rounded-md text-sm shadow disabled:opacity-50"
                             >
@@ -407,7 +447,7 @@ export default function MakePaymentsPage({ onPayNowClick }) {
                           <Eye size={14} className="mr-1" /> View
                         </button>
                         <button
-                          onClick={() => { if (onPayNowClick) onPayNowClick(fee); }}
+                          onClick={() => { if (onPayNowClick) onPayNowClick(fee, fees); }}
                           disabled={fee.status === 'pending_verification'}
                           className="flex-[2] flex items-center justify-center bg-[#4F8DCF] hover:bg-[#3e72a8] text-white font-semibold py-2.5 rounded-md text-xs shadow disabled:opacity-50 transition-colors"
                         >
