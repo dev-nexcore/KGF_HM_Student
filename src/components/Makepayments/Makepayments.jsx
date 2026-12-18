@@ -348,7 +348,6 @@ export default function MakePaymentsPage({ onPayNowClick }) {
 
   return (
     <div className="bg-[#ffffff] px-6 sm:px-8 lg:px-2.5 py-2 min-h-screen font-sans pb-10">
-      <Toaster position="top-right" />
       <div className="max-w-7xl mx-auto space-y-6 mt-4">
         <h2 className="text-xl sm:text-2xl font-semibold mb-6 text-black border-l-4 border-[#4F8CCF] pl-2">
           Make Payments

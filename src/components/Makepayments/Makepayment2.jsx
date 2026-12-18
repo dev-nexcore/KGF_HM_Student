@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import Image from 'next/image';
 import axios from 'axios';
-import toast, { Toaster } from 'react-hot-toast';
+import toast from 'react-hot-toast';
 import kgfQrCode from '../../../public/KGF_QR_code.jpeg';
 import card1 from '../../../public/icons/card1.jpg'
 import card2 from '../../../public/icons/card2.jpg'
@@ -161,6 +161,7 @@ export default function Payments({ fee, allFees, onBack }) {
       }
 
       const formData = new FormData();
+      formData.append('invoiceId', fee._id || fee.id);
       formData.append('feeId', fee.id || fee._id);
       formData.append('studentId', fee.studentId);
       formData.append('transactionId', transactionId);
@@ -199,8 +200,6 @@ export default function Payments({ fee, allFees, onBack }) {
 
   return (
     <div className="space-y-6 p-2 sm:p-4 lg:p-6">
-      <Toaster position="top-right" />
-      
       {/* Header */}
       <div className="flex items-center justify-between mb-4 sm:mb-6">
         <div className="flex items-center ml-2">

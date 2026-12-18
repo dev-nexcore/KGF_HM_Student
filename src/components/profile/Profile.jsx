@@ -113,7 +113,6 @@ export default function Profile() {
 
   return (
     <div className="bg-[#ffffff] px-6 sm:px-8 lg:px-2.5 py-2 min-h-screen font-sans w-full">
-      <Toaster position="top-center" />
 
       {loading ? (
         <div className="flex items-center justify-center min-h-[60vh]">
